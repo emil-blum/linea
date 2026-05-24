@@ -281,10 +281,12 @@ export default function Linea() {
   const [inkColor,setInkColor]= useState('#111111');
 
   /* Animation */
-  const [spd,     setSpd]     = useState(1.0);
-  const [dly,     setDly]     = useState(0.5);
-  const [inEase,  setInEase]  = useState(0);
-  const [outEase, setOutEase] = useState(0);
+  const [spd,       setSpd]       = useState(1.0);
+  const [dly,       setDly]       = useState(0.5);
+  const [gapFactor, setGapFactor] = useState(1.0);
+  const [maxDur,    setMaxDur]    = useState(0);
+  const [inEase,    setInEase]    = useState(0);
+  const [outEase,   setOutEase]   = useState(0);
   const [animKey,    setAnimKey]    = useState(0);
   const [previewing, setPreviewing] = useState(false);
 
@@ -428,20 +430,29 @@ export default function Linea() {
   /* ── Computed stroke animation data ──────────────────────────── */
   const computed = useMemo(() => {
     if (!strokes.length) return null;
-    const g0 = strokes[0][0].t;
+    let cursor = dly;
     const strokeData = strokes.map((stroke, si) => {
       const path = toBezier(rdp(streamline(stroke, strmln), simp), bsm);
       const len  = svgLen(path);
-      const animDelay = dly + (stroke[0].t - g0) / 1000 / spd;
-      const duration  = Math.max(0.06, (stroke.at(-1).t - stroke[0].t) / 1000) / spd;
-      const timing    = buildStrokeLinear(stroke, 24,
+      // Add compressed gap before this stroke (gap = idle time between strokes)
+      if (si > 0) {
+        const rawGapS = (stroke[0].t - strokes[si - 1].at(-1).t) / 1000;
+        cursor += (rawGapS * gapFactor) / spd;
+      }
+      const animDelay = cursor;
+      // Cap raw drawing time if maxDur is set; strokes shorter than cap are unaffected
+      const rawDurS   = (stroke.at(-1).t - stroke[0].t) / 1000;
+      const cappedDur = maxDur > 0 ? Math.min(rawDurS, maxDur) : rawDurS;
+      const duration  = Math.max(0.06, cappedDur) / spd;
+      cursor += duration;
+      const timing = buildStrokeLinear(stroke, 24,
         si === 0                ? inEase  : 0,
         si === strokes.length-1 ? outEase : 0);
       return { path, len, animDelay, duration, timing };
     });
     const last = strokeData.at(-1);
     return { strokeData, totalDur: (last.animDelay + last.duration).toFixed(2) };
-  }, [strokes, strmln, simp, bsm, spd, dly, inEase, outEase]);
+  }, [strokes, strmln, simp, bsm, spd, dly, gapFactor, maxDur, inEase, outEase]);
 
   const livePath = live?.length > 1 ? toBezier(live, bsm) : null;
 
@@ -554,6 +565,11 @@ export default function Linea() {
         fmt={v=>`${v.toFixed(1)}×`} onChange={setSpd}/>
       <SliderRow label="delay" value={dly} min={0} max={3} step={0.1}
         fmt={v=>`${v.toFixed(1)}s`} onChange={setDly}/>
+      <SliderRow label="gap" value={gapFactor} min={0} max={1} step={0.05}
+        fmt={v=>v===1?'natural':`${Math.round(v*100)}%`} onChange={setGapFactor}/>
+      <SliderRow label="max stroke" value={maxDur} min={0} max={5} step={0.1}
+        fmt={v=>v===0?'off':`${v.toFixed(1)}s`} onChange={setMaxDur}/>
+      <HR mt={10}/>
       <SliderRow label="ease in" value={inEase} min={0} max={3} step={0.1}
         fmt={v=>v===0?'off':v.toFixed(1)} onChange={setInEase}/>
       <SliderRow label="ease out" value={outEase} min={0} max={3} step={0.1}
